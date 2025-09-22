@@ -1,9 +1,10 @@
 import time
-from typing import List, Optional
+from typing import List, Optional, Dict, Any
 from blockchain.core.blocks import Block, BlockHeader
 from blockchain.core.transactions import Transaction, TransactionPool
 from blockchain.core.merkle import MerkleTree
 from blockchain.consensus.pow import ProofOfWork
+from blockchain.vm.vm_dispatcher import VMDispatcher, VMType
 
 class Blockchain:
     """Main blockchain implementation with modular architecture"""
@@ -13,6 +14,7 @@ class Blockchain:
         self.transaction_pool = TransactionPool()
         self.consensus = ProofOfWork(difficulty)
         self.mining_reward = 50.0
+        self.vm_dispatcher = VMDispatcher()
         
         # Create genesis block
         self.create_genesis_block()
@@ -81,6 +83,9 @@ class Blockchain:
         
         # Add to chain if valid
         if self.is_valid_block(mined_block):
+            # Execute smart contract transactions
+            self._execute_block_transactions(mined_block)
+            
             self.chain.append(mined_block)
             
             # Remove mined transactions from pool
@@ -153,3 +158,35 @@ class Blockchain:
             'latest_block_hash': self.get_latest_block().hash,
             'is_valid': self.is_chain_valid()
         }
+    
+    def _execute_block_transactions(self, block: Block):
+        """Execute smart contract transactions in a block"""
+        block_context = {
+            'block_number': len(self.chain),
+            'timestamp': block.header.timestamp,
+            'difficulty': block.header.difficulty,
+            'miner': 'unknown'
+        }
+        
+        for tx_data in block.transactions:
+            if tx_data.get('data'):  # Transaction has contract data
+                try:
+                    result = self.vm_dispatcher.execute_transaction(tx_data, block_context)
+                    if result['success']:
+                        print(f"✅ Contract execution successful ({result['vm_type']})")
+                    else:
+                        print(f"❌ Contract execution failed: {result.get('error', 'Unknown error')}")
+                except Exception as e:
+                    print(f"❌ Transaction execution error: {e}")
+    
+    def deploy_contract(self, deployer: str, vm_type: VMType, code: bytes, **kwargs) -> str:
+        """Deploy a smart contract"""
+        return self.vm_dispatcher.deploy_contract(vm_type, deployer, code, **kwargs)
+    
+    def get_vm_balance(self, vm_type: VMType, address: str) -> int:
+        """Get balance from specific VM"""
+        return self.vm_dispatcher.get_account_balance(vm_type, address)
+    
+    def get_vm_stats(self) -> Dict[str, Any]:
+        """Get VM execution statistics"""
+        return self.vm_dispatcher.get_vm_stats()
