@@ -8,6 +8,9 @@ import sys
 import time
 from blockchain.blockchain import Blockchain
 from blockchain.core.transactions import Transaction
+from blockchain.vm.vm_dispatcher import VMType
+from blockchain.vm.evm import EVM
+from blockchain.vm.svm import SVMProgramBuilder
 
 class BlockchainCLI:
     """Command-line interface for the blockchain"""
@@ -27,7 +30,9 @@ class BlockchainCLI:
         print("4. Show Balance")
         print("5. Validate Chain")
         print("6. Show Pending Transactions")
-        print("7. Auto Demo")
+        print("7. Deploy Smart Contract")
+        print("8. Show VM Stats")
+        print("9. Auto Demo")
         print("0. Exit")
         print("-" * 40)
     
@@ -100,11 +105,127 @@ class BlockchainCLI:
         for tx in pending:
             print(f"   {tx.tx_hash[:16]}... | {tx.from_address[:8]} → {tx.to_address[:8]} | {tx.amount}")
     
+    def deploy_contract(self):
+        """Deploy a smart contract"""
+        print("\n🚀 Smart Contract Deployment")
+        print("1. Deploy EVM Contract (Ethereum-like)")
+        print("2. Deploy SVM Contract (Solana-like)")
+        
+        vm_choice = input("Choose VM (1-2): ").strip()
+        
+        if vm_choice == "1":
+            self._deploy_evm_contract()
+        elif vm_choice == "2":
+            self._deploy_svm_contract()
+        else:
+            print("❌ Invalid choice")
+    
+    def _deploy_evm_contract(self):
+        """Deploy an EVM contract"""
+        deployer = input("Deployer address: ")
+        
+        print("\nChoose contract type:")
+        print("1. Simple storage contract")
+        print("2. Counter contract")
+        
+        contract_choice = input("Choice (1-2): ").strip()
+        
+        if contract_choice == "1":
+            # Simple storage contract bytecode (simplified)
+            code = bytes([0x60, 0x80, 0x60, 0x40, 0x52])  # Basic setup
+        elif contract_choice == "2":
+            # Counter contract bytecode (simplified)
+            code = bytes([0x60, 0x00, 0x80, 0x80, 0x55])  # Store 0 at position 0
+        else:
+            print("❌ Invalid choice")
+            return
+        
+        try:
+            contract_address = self.blockchain.deploy_contract(deployer, VMType.EVM, code)
+            print(f"✅ EVM Contract deployed at: {contract_address}")
+            
+            # Create a transaction to deploy the contract
+            tx = Transaction(
+                from_address=deployer,
+                to_address=contract_address,
+                amount=0,
+                timestamp=time.time(),
+                data=f"evm_deploy:{contract_address}"
+            )
+            
+            if self.blockchain.add_transaction(tx):
+                print(f"✅ Deployment transaction added: {tx.tx_hash}")
+            
+        except Exception as e:
+            print(f"❌ Contract deployment failed: {e}")
+    
+    def _deploy_svm_contract(self):
+        """Deploy an SVM contract"""
+        deployer = input("Deployer address: ")
+        program_id = input("Program ID (or press Enter for auto): ").strip()
+        
+        if not program_id:
+            program_id = f"Program{int(time.time())}"
+        
+        print("\nChoose program type:")
+        print("1. Hello World program")
+        print("2. Counter program")
+        
+        program_choice = input("Choice (1-2): ").strip()
+        
+        # Build SVM program bytecode
+        builder = SVMProgramBuilder()
+        
+        if program_choice == "1":
+            # Hello World: just move values and exit
+            builder.mov_immediate(1, 42).exit_program()
+        elif program_choice == "2":
+            # Counter: increment a value
+            builder.mov_immediate(1, 0).add_immediate(1, 1).exit_program()
+        else:
+            print("❌ Invalid choice")
+            return
+        
+        try:
+            code = builder.build()
+            contract_address = self.blockchain.deploy_contract(deployer, VMType.SVM, code, program_id=program_id)
+            print(f"✅ SVM Program deployed: {contract_address}")
+            
+            # Create a transaction to deploy the program
+            tx = Transaction(
+                from_address=deployer,
+                to_address=contract_address,
+                amount=0,
+                timestamp=time.time(),
+                data=f"svm_deploy:{contract_address}"
+            )
+            
+            if self.blockchain.add_transaction(tx):
+                print(f"✅ Deployment transaction added: {tx.tx_hash}")
+            
+        except Exception as e:
+            print(f"❌ Program deployment failed: {e}")
+    
+    def show_vm_stats(self):
+        """Show VM execution statistics"""
+        stats = self.blockchain.get_vm_stats()
+        
+        print("\n📊 Virtual Machine Statistics:")
+        print(f"   EVM Accounts: {stats['evm_accounts']}")
+        print(f"   SVM Accounts: {stats['svm_accounts']}")
+        print(f"   SVM Programs: {stats['svm_programs']}")
+        
+        print("\n📈 Execution Stats:")
+        for vm_type, vm_stats in stats['vm_stats'].items():
+            print(f"   {vm_type.value.upper()}:")
+            for metric, value in vm_stats.items():
+                print(f"     {metric}: {value}")
+    
     def auto_demo(self):
         """Run an automated demonstration"""
         print("🎯 Running Auto Demo...")
         
-        # Create some sample transactions
+        # Create some sample transactions (traditional)
         transactions = [
             ("Alice", "Bob", 10.5),
             ("Bob", "Charlie", 5.0),
@@ -121,6 +242,31 @@ class BlockchainCLI:
             self.blockchain.add_transaction(tx)
             print(f"➕ Added transaction: {from_addr} → {to_addr} ({amount})")
         
+        # Add some smart contract transactions
+        print("\n📝 Creating smart contract transactions...")
+        
+        # EVM transaction
+        evm_tx = Transaction(
+            from_address="0x1234567890123456789012345678901234567890",
+            to_address="0xabcdefabcdefabcdefabcdefabcdefabcdefabcd",
+            amount=0,
+            timestamp=time.time(),
+            data="evm_call:store(42)"
+        )
+        self.blockchain.add_transaction(evm_tx)
+        print("➕ Added EVM contract call")
+        
+        # SVM transaction  
+        svm_tx = Transaction(
+            from_address="Alice11111111111111111111111111111111",
+            to_address="Bob11111111111111111111111111111111",
+            amount=1000000,  # 0.001 SOL in lamports
+            timestamp=time.time(),
+            data="svm_transfer"
+        )
+        self.blockchain.add_transaction(svm_tx)
+        print("➕ Added SVM transaction")
+        
         # Mine a block
         print("\n⛏️ Mining block...")
         block = self.blockchain.mine_pending_transactions("Miner1")
@@ -128,6 +274,7 @@ class BlockchainCLI:
         if block:
             print("✅ Demo completed successfully!")
             self.show_chain_info()
+            self.show_vm_stats()
         else:
             print("❌ Demo mining failed")
     
@@ -152,6 +299,10 @@ class BlockchainCLI:
                 elif choice == "6":
                     self.show_pending_transactions()
                 elif choice == "7":
+                    self.deploy_contract()
+                elif choice == "8":
+                    self.show_vm_stats()
+                elif choice == "9":
                     self.auto_demo()
                 elif choice == "0":
                     print("👋 Goodbye!")
